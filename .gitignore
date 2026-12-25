@@ -1,0 +1,32 @@
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Node.js / SolidJS dependencies & build outputs
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Runtime secrets, TLS private keys, local SQLite DB & uploads (NEVER push to GitHub!)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.key
+*.pem
+*.wrapped
+
+# Large course reference PDF (keep Terminal Lab Project.pdf, skip 23 MB manual)
+lab_manual.pdf
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
