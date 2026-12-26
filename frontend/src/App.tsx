@@ -6,7 +6,7 @@ import AuditorDashboard from './components/AuditorDashboard';
 import ItOpsDashboard from './components/ItOpsDashboard';
 
 const DEMO_ACCOUNTS = [
-  { username: 'ali_customer', pass: 'Customer#2026!', role: 'Customer', mfa: false },
+  { username: 'ali_customer', pass: 'Customer#2026!', role: 'Customer', mfa: true },
   { username: 'sara_officer', pass: 'Officer#2026!', role: 'Loan Officer', mfa: true },
   { username: 'bilal_auditor', pass: 'Auditor#2026!', role: 'Compliance Auditor', mfa: true },
   { username: 'admin_itops', pass: 'ItAdmin#2026!', role: 'IT Operations', mfa: true },
@@ -54,6 +54,7 @@ export default function App() {
   const [totpCode, setTotpCode] = createSignal('');
   const [mfaStep, setMfaStep] = createSignal(false);
   const [error, setError] = createSignal('');
+  const [enrollQr, setEnrollQr] = createSignal('');
   const [totpHelper, setTotpHelper] = createSignal<any>(null);
 
   // Registration state
@@ -85,8 +86,8 @@ export default function App() {
     }
   });
 
-  async function handleLogin(e: Event) {
-    e.preventDefault();
+  async function handleLogin(e?: Event) {
+    e?.preventDefault();
     setError('');
     try {
       const res = await apiFetch('/api/auth/login', {
@@ -99,6 +100,7 @@ export default function App() {
       });
       if (res.mfa_required) {
         setMfaStep(true);
+        setEnrollQr(res.qr_data_uri || '');
         await fetchTotpPreview(username().trim());
         return;
       }
@@ -108,6 +110,7 @@ export default function App() {
       setMfaStep(false);
       setTotpCode('');
       setTotpHelper(null);
+      setEnrollQr('');
     } catch (e: any) {
       setError(e.message);
     }
@@ -131,10 +134,14 @@ export default function App() {
           address: regAddress().trim(),
         }),
       });
-      setCsrfToken(res.csrf_token);
-      setUser(res.user);
-      setDefaultTabForRole(res.user.role);
+      // Go straight to the sign-in code step for the new account
+      setUsername(res.username);
+      setPassword(regPassword());
+      setTotpCode('');
+      setTotpHelper(null);
+      setAuthTab('login');
       setRegPassword('');
+      await handleLogin();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -162,6 +169,14 @@ export default function App() {
     setPassword('');
     setTotpCode('');
     setMfaStep(false);
+    setEnrollQr('');
+  }
+
+  function resetMfa() {
+    setMfaStep(false);
+    setEnrollQr('');
+    setTotpCode('');
+    setTotpHelper(null);
   }
 
   function fillDemo(acc: (typeof DEMO_ACCOUNTS)[0]) {
@@ -170,6 +185,8 @@ export default function App() {
     setPassword(acc.pass);
     setTotpCode('');
     setMfaStep(false);
+    setEnrollQr('');
+    setTotpHelper(null);
     setError('');
     if (acc.mfa) {
       fetchTotpPreview(acc.username);
@@ -333,7 +350,7 @@ export default function App() {
                         type="text"
                         placeholder="Enter your username"
                         value={username()}
-                        onInput={(e) => setUsername(e.currentTarget.value)}
+                        onInput={(e) => { setUsername(e.currentTarget.value); resetMfa(); }}
                         required
                       />
                     </div>
@@ -347,6 +364,18 @@ export default function App() {
                         required
                       />
                     </div>
+                    <Show when={enrollQr() && !totpHelper()}>
+                      <div class="alert-box info" style="align-items:center; gap:12px;">
+                        <img
+                          src={enrollQr()}
+                          alt="Authenticator setup QR"
+                          style="width:140px; height:140px; border-radius:6px; background:#fff; padding:4px;"
+                        />
+                        <div style="font-size:12px;">
+                          Scan with Google Authenticator or a similar app, then enter the 6-digit code below.
+                        </div>
+                      </div>
+                    </Show>
                     <Show when={mfaStep() || totpHelper()}>
                       <div class="field">
                         <label>6-Digit Authenticator Code</label>

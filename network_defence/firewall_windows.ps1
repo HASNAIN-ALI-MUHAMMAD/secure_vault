@@ -52,7 +52,7 @@ New-NetFirewallRule -DisplayName "SecureVault-Block-Plaintext-Legacy" `
     -Action Block -WhatIf:$WhatIfMode
 
 # 6. Lab 1 Endpoint Hardening Checks
-Write-Host "[Lab 1] Ensuring SMBv1 is disabled and AutoPlay is restricted..." -ForegroundColor Yellow
+Write-Host "Ensuring SMBv1 is disabled and AutoPlay is restricted..." -ForegroundColor Yellow
 if (-not $WhatIfMode) {
     Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction SilentlyContinue | Out-Null
     Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer" `
@@ -60,4 +60,4 @@ if (-not $WhatIfMode) {
 }
 
 Write-Host "[OK] SecureVault firewall & hardening policy applied." -ForegroundColor Green
-Write-Host "Verify exposed ports using Nmap (Lab 14): nmap -sV -p 21,22,23,80,443,3389,8443 192.168.10.10"
+Write-Host "Verify exposed ports using Nmap: nmap -sV -p 21,22,23,80,443,3389,8443 192.168.10.10"

@@ -46,6 +46,7 @@ from app.security.auth import (
     generate_csrf_token,
     generate_session_token,
     generate_totp_qr_base64,
+    generate_totp_secret,
     hash_password,
     hash_session_token,
     rate_limiter,
@@ -233,7 +234,6 @@ def demo_totp_preview(username: str) -> dict[str, Any]:
 def register_customer(
     payload: RegisterCustomerRequest,
     request: Request,
-    response: Response,
 ) -> dict[str, Any]:
     """
     Self-service Customer onboarding:
@@ -295,28 +295,6 @@ def register_customer(
             ),
         )
 
-        # Issue an immediate HMAC-signed shift session cookie
-        raw_token = generate_session_token()
-        csrf_token = generate_csrf_token()
-        now = time.time()
-        conn.execute(
-            """
-            INSERT INTO sessions (
-                session_hash, user_id, role, csrf_token, ip_address,
-                user_agent, created_at, last_active_at, expires_at, revoked
-            ) VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?, 0)
-            """,
-            (
-                hash_session_token(raw_token),
-                uid,
-                csrf_token,
-                ip,
-                request.headers.get("user-agent", "unknown")[:200],
-                now,
-                now,
-                now + SESSION_LIFETIME_SECONDS,
-            ),
-        )
         conn.commit()
 
         append_audit_log(
@@ -331,25 +309,8 @@ def register_customer(
             ip_address=ip,
         )
 
-        response.set_cookie(
-            key=SESSION_COOKIE_NAME,
-            value=create_signed_cookie(raw_token),
-            httponly=True,
-            secure=True,
-            samesite="strict",
-            max_age=SESSION_LIFETIME_SECONDS,
-            path="/",
-        )
-        return {
-            "user": {
-                "id": uid,
-                "username": uname,
-                "full_name": payload.full_name.strip(),
-                "role": "customer",
-                "mfa_enabled": False,
-            },
-            "csrf_token": csrf_token,
-        }
+        # No session here: the customer must sign in and pass the 6-digit code step
+        return {"registered": True, "username": uname}
     finally:
         conn.close()
 
@@ -398,15 +359,24 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict[s
                 detail="Invalid username or password.",
             )
 
-        # Enforce mandatory TOTP MFA for all staff accounts (and MFA-enabled customers)
-        if user["mfa_enabled"]:
+        # Enforce mandatory TOTP MFA for all staff accounts and all customers
+        if user["mfa_enabled"] or user["role"] == "customer":
+            secret = user["totp_secret"]
+            if not secret:
+                secret = generate_totp_secret()
+                conn.execute("UPDATE users SET totp_secret = ? WHERE id = ?", (secret, user["id"]))
+                conn.commit()
             if not payload.totp_code:
-                return {
+                challenge = {
                     "mfa_required": True,
                     "username": user["username"],
                     "message": "Enter your 6-digit TOTP authenticator code to complete shift login.",
                 }
-            if not verify_totp(user["totp_secret"], payload.totp_code):
+                # First-time setup: show the QR only until one code has been verified
+                if not user["mfa_enabled"]:
+                    challenge["qr_data_uri"] = generate_totp_qr_base64(secret, user["username"])
+                return challenge
+            if not verify_totp(secret, payload.totp_code):
                 sev = rate_limiter.record_login_failure(payload.username, ip)
                 append_audit_log(
                     conn,
@@ -432,6 +402,9 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict[s
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Invalid 6-digit TOTP code.",
                 )
+
+        if user["role"] == "customer" and not user["mfa_enabled"]:
+            conn.execute("UPDATE users SET mfa_enabled = 1 WHERE id = ?", (user["id"],))
 
         # Successful login -> clear failure counters & create HMAC-signed shift session
         rate_limiter.clear_login_failures(payload.username, ip)
@@ -468,7 +441,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict[s
             action="LOGIN_SUCCESS",
             target_type="auth",
             target_id=user["username"],
-            details={"mfa_verified": bool(user["mfa_enabled"])},
+            details={"mfa_verified": True if user["role"] == "customer" else bool(user["mfa_enabled"])},
             ip_address=ip,
         )
 
@@ -490,7 +463,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict[s
                 "username": user["username"],
                 "full_name": user["full_name"],
                 "role": user["role"],
-                "mfa_enabled": bool(user["mfa_enabled"]),
+                "mfa_enabled": True if user["role"] == "customer" else bool(user["mfa_enabled"]),
             },
             "csrf_token": csrf_token,
         }

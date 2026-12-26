@@ -140,7 +140,7 @@ def _seed_demo_data(conn: sqlite3.Connection) -> None:
 
     ts = utc_now_iso()
     users_to_create = [
-        ("ali_customer", "Ali Raza", "customer", "Customer#2026!", DEMO_TOTP_SECRETS["ali_customer"], 0),
+        ("ali_customer", "Ali Raza", "customer", "Customer#2026!", DEMO_TOTP_SECRETS["ali_customer"], 1),
         ("fatima_customer", "Fatima Noor", "customer", "Customer#2026!", None, 0),
         ("sara_officer", "Sara Khan (Loan Officer)", "loan_officer", "Officer#2026!", DEMO_TOTP_SECRETS["sara_officer"], 1),
         ("bilal_auditor", "Bilal Ahmed (Compliance Auditor)", "auditor", "Auditor#2026!", DEMO_TOTP_SECRETS["bilal_auditor"], 1),
